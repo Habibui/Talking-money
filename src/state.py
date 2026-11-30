@@ -87,6 +87,7 @@ def append_to_digest_queue(
     source: str, headline_ru: str, comment_ru: str, link: str,
     topic_tag: str | None = None, comment_digest_ru: str | None = None,
     importance: int | None = None,
+    ru_relevance: int | None = None, story: str | None = None,
 ) -> None:
     # topic_tag — 30.09.2026, формат дайджеста (п.3, решение автора):
     # необязательный параметр с дефолтом None, чтобы старые вызовы (если
@@ -111,6 +112,10 @@ def append_to_digest_queue(
         "topic_tag": topic_tag,
         "comment_digest_ru": comment_digest_ru,
         "importance": importance,
+        # 30.11.2026: связь с Россией (0-3, фильтр) — второй ключ сортировки
+        # дайджеста; story — ключ истории для потолка DIGEST_MAX_PER_STORY
+        "ru_relevance": ru_relevance,
+        "story": story,
         "deferred_count": 0,
         # 25.10.2026: момент постановки в очередь — для срока жизни (см.
         # config.DIGEST_TTL_HOURS_*, src/digest_queue.py)
@@ -168,7 +173,7 @@ def save_recent_posts(posts: list) -> None:
 
 
 def append_recent_post(posts: list, source: str, headline_ru: str, comment_ru: str,
-                       urgency: str | None = None) -> list:
+                       urgency: str | None = None, story: str | None = None) -> list:
     """Добавляет запись в переданный в память список (не перечитывает файл —
     вызывающий код сам ведёт posts в течение всего прогона, чтобы более ранние
     новости этого же запуска тоже участвовали в сравнении для более поздних)
@@ -183,9 +188,27 @@ def append_recent_post(posts: list, source: str, headline_ru: str, comment_ru: s
     # срочных постов уже вышло по одной истории (config.V1_BREAKING_MAX_PER_STORY_24H).
     if urgency:
         entry["urgency"] = urgency
+    if story:
+        entry["story"] = story
     posts = posts + [entry]
     save_recent_posts(posts)
     return posts
+
+
+def forget_recent_posts(dropped_items: list) -> int:
+    """30.11.2026: новости, которые удалены из очереди дайджеста по сроку
+    жизни и в канал не вышли, убираем из памяти «опубликованного» — иначе
+    следующая заметка о том же событии отбрасывалась как дубль того, чего
+    читатель не видел. Сопоставление — по источнику и русскому заголовку.
+    Возвращает число удалённых записей."""
+    keys = {(it.get("source"), it.get("headline_ru")) for it in dropped_items}
+    if not keys:
+        return 0
+    posts = load_recent_posts()
+    kept = [p for p in posts if (p.get("source"), p.get("headline_ru")) not in keys]
+    if len(kept) != len(posts):
+        save_recent_posts(kept)
+    return len(posts) - len(kept)
 
 
 # --- Журнал пограничных случаев дедупа (19.09.2026) ---------------------------

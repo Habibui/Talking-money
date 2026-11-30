@@ -24,6 +24,7 @@ import logging
 import os
 import sys
 import time
+from datetime import datetime, timezone
 
 from src import config, dedup, llm, sources, state, telegram_bot, timeutil
 from src import digest_queue as digest_queue_policy
@@ -78,7 +79,17 @@ def maybe_flush_digest() -> None:
     digest_queue = state.load_digest_queue()
     if digest_queue:
         # 25.10.2026: срок жизни + схлопывание повторов (src/digest_queue.py)
+        # 30.11.2026: просроченное и не вышедшее убираем и из памяти
+        # «опубликованного» (state.forget_recent_posts)
+        _now = datetime.now(timezone.utc)
+        _expired = [
+            it for it in digest_queue
+            if digest_queue_policy.is_expired(digest_queue_policy.stamp_queued_at(it, _now), _now)
+        ]
         digest_queue, _prune_stats = digest_queue_policy.prune_queue(digest_queue)
+        if _expired:
+            forgotten = state.forget_recent_posts(_expired)
+            logger.info("Из очереди по сроку жизни удалено %d новостей, из памяти постов — %d", len(_expired), forgotten)
         if not digest_queue:
             state.save_digest_queue([])
     if not digest_queue:
@@ -90,7 +101,10 @@ def maybe_flush_digest() -> None:
 
     # 19.11.2026: интро пишется только по тем новостям, что войдут в пост,
     # а не по всей очереди (см. telegram_bot.plan_digest).
-    intro_ru = llm.summarize_digest(telegram_bot.plan_digest(digest_queue))
+    if config.DIGEST_INTRO_LLM:
+        intro_ru = llm.summarize_digest(telegram_bot.plan_digest(digest_queue))
+    else:
+        intro_ru = timeutil.digest_label_msk()
     digest_message, leftover = telegram_bot.build_digest_message(digest_queue, intro_ru)
     sent_count = len(digest_queue) - len(leftover)
 
@@ -152,7 +166,7 @@ def main() -> int:
     st = state.load_state()
     logger.info("Загружено состояние: %d известных id, bootstrapped=%s", len(st["ids"]), st["bootstrapped"])
 
-    logger.info("Забираем заголовки из источников: %s", ", ".join(s["name"] for s in config.SOURCES))
+    logger.info("Забираем заголовки из источников: %s", ", ".join(s["name"] for s in config.sources_for("v1")))
     items = sources.fetch_all(pipeline="v1")
     logger.info("Всего получено %d заголовков из всех источников", len(items))
 
@@ -404,6 +418,7 @@ def main() -> int:
                 recent_posts = state.append_recent_post(
                     recent_posts, item["source"], translated["headline_ru"], translated["comment_ru"],
                     urgency="breaking",
+                    story=translated.get("story_key") or translated["headline_ru"],
                 )
                 posted_count += 1
                 # story_status пишем в лог явно (не только для "duplicate", как
@@ -431,10 +446,13 @@ def main() -> int:
             topic_tag=translated.get("topic_tag"),
             comment_digest_ru=translated.get("comment_digest_ru"),
             importance=translated.get("importance"),
+            ru_relevance=translated.get("ru_relevance"),
+            story=translated.get("story_key") or translated["headline_ru"],
         )
         recent_posts = state.append_recent_post(
             recent_posts, item["source"], translated["headline_ru"], translated["comment_ru"],
             urgency="routine",
+            story=translated.get("story_key") or translated["headline_ru"],
         )
         state.mark_posted(st, [item])
         state.save_state(st)

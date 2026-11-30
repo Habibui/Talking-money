@@ -118,6 +118,16 @@ def _digest_priority(it: dict) -> int:
     return it.get("importance") or 3
 
 
+def _digest_sort_key(pair: tuple) -> tuple:
+    """30.11.2026: порядок набора в дайджест — важность, затем связь с
+    Россией (ru_relevance 0-3; нет поля — 1), затем свежесть. Раньше при
+    равной важности решала только свежесть, а важность 3 получает почти всё,
+    поэтому 8 мест занимали просто последние по времени новости."""
+    idx, it = pair
+    ru = it.get("ru_relevance")
+    return (-_digest_priority(it), -(ru if isinstance(ru, int) else 1), -idx)
+
+
 def _select_digest_blocks(queue_items: list) -> tuple[set, list]:
     """Какие новости очереди влезают в одно сообщение дайджеста (индексы) и
     их готовые блоки в порядке вывода. Бюджет считается с резервом под интро
@@ -131,12 +141,16 @@ def _select_digest_blocks(queue_items: list) -> tuple[set, list]:
     # сортируем по приоритету (выше — раньше), стабильно (Python sort
     # стабилен). 25.10.2026: при равной важности — свежие вперёд (очередь
     # хранится от старых к новым, значит больший индекс = свежее).
-    ordered = sorted(enumerate(queue_items), key=lambda pair: (-_digest_priority(pair[1]), -pair[0]))
+    ordered = sorted(enumerate(queue_items), key=_digest_sort_key)
 
     included_indices: set = set()
     included_blocks: list = []
     current_len = 0
+    per_story: dict = {}
     for idx, it in ordered:
+        story = it.get("story")
+        if story and config.DIGEST_MAX_PER_STORY and per_story.get(story, 0) >= config.DIGEST_MAX_PER_STORY:
+            continue  # 30.11.2026: потолок новостей одной истории в дайджесте
         comment_text = it.get("comment_digest_ru") or it["comment_ru"]
         block = _digest_line(it["source"], comment_text, it["link"], it.get("topic_tag"))
         add_len = len(block) + (len(divider) if included_blocks else 0)
@@ -152,6 +166,8 @@ def _select_digest_blocks(queue_items: list) -> tuple[set, list]:
         included_indices.add(idx)
         included_blocks.append(block)
         current_len += add_len
+        if story:
+            per_story[story] = per_story.get(story, 0) + 1
     return included_indices, included_blocks
 
 
@@ -162,7 +178,7 @@ def plan_digest(queue_items: list) -> list:
     12:00 оно упомянуло взлом больниц и GTA 6, хотя эти новости не влезли в
     сообщение и остались в очереди (18 в очереди, 10 в посте)."""
     included_indices, _ = _select_digest_blocks(queue_items)
-    ordered = sorted(enumerate(queue_items), key=lambda pair: (-_digest_priority(pair[1]), -pair[0]))
+    ordered = sorted(enumerate(queue_items), key=_digest_sort_key)
     return [it for idx, it in ordered if idx in included_indices]
 
 
@@ -227,6 +243,8 @@ def build_digest_message(queue_items: list, intro_ru: str | None = None) -> tupl
     intro = _esc(intro_ru) if intro_ru else ""
     if not intro or len(intro) > DIGEST_INTRO_MAX_CHARS:
         intro = DIGEST_INTRO_FALLBACK
+    # 30.11.2026: хвостовая пунктуация интро убирается — выходило «…краха.:»
+    intro = intro.rstrip(" .:!…")
     header = f"<b>{intro}:</b>\n\n"
     divider = "\n\n"
 

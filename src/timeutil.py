@@ -35,3 +35,15 @@ def is_night_msk(now_utc: datetime | None = None) -> bool:
     если сам открыл канал."""
     hour = hour_msk(now_utc)
     return hour >= 23 or hour < 8
+
+
+_MONTHS_GEN = ["января", "февраля", "марта", "апреля", "мая", "июня", "июля",
+               "августа", "сентября", "октября", "ноября", "декабря"]
+
+
+def digest_label_msk(now_utc: datetime | None = None) -> str:
+    """30.11.2026: первая строка дайджеста без модели — «☀️ Главное к утру ·
+    1 декабря» (до 14:00 МСК) или «🌆 Главное за день · 30 ноября»."""
+    now = (now_utc or datetime.now(timezone.utc)).astimezone(timezone(timedelta(hours=3)))
+    date = f"{now.day} {_MONTHS_GEN[now.month - 1]}"
+    return f"☀️ Главное к утру · {date}" if now.hour < 14 else f"🌆 Главное за день · {date}"
