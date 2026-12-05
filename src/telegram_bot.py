@@ -136,7 +136,9 @@ def _select_digest_blocks(queue_items: list) -> tuple[set, list]:
     была внутри build_digest_message до 19.11.2026 (см. его докстринг)."""
     header_reserved = f"<b>{'x' * DIGEST_INTRO_MAX_CHARS}:</b>\n\n"
     divider = "\n\n"
-    budget = TELEGRAM_TEXT_LIMIT - len(header_reserved)
+    # 05.12.2026: резерв под два заголовка разделов (Россия / Мир)
+    sections_reserved = len(config.DIGEST_SECTION_RU) + len(config.DIGEST_SECTION_WORLD) + 4 * len(divider)
+    budget = TELEGRAM_TEXT_LIMIT - len(header_reserved) - sections_reserved
 
     # сортируем по приоритету (выше — раньше), стабильно (Python sort
     # стабилен). 25.10.2026: при равной важности — свежие вперёд (очередь
@@ -145,6 +147,7 @@ def _select_digest_blocks(queue_items: list) -> tuple[set, list]:
 
     included_indices: set = set()
     included_blocks: list = []
+    included_is_ru: list = []
     current_len = 0
     per_story: dict = {}
     # 05.12.2026: два прохода. Первый — с потолком на историю. Второй добирает
@@ -173,10 +176,24 @@ def _select_digest_blocks(queue_items: list) -> tuple[set, list]:
             break  # 19.11.2026: не больше DIGEST_MAX_ITEMS новостей в дайджесте
         included_indices.add(idx)
         included_blocks.append(block)
+        included_is_ru.append(_is_ru_item(it))
         current_len += add_len
         if story:
             per_story[story] = per_story.get(story, 0) + 1
+    # 05.12.2026: разделы. Порядок внутри раздела — прежний (по приоритету).
+    ru_blocks = [b for b, ru in zip(included_blocks, included_is_ru) if ru]
+    world_blocks = [b for b, ru in zip(included_blocks, included_is_ru) if not ru]
+    if ru_blocks and world_blocks:
+        included_blocks = [config.DIGEST_SECTION_RU] + ru_blocks + [config.DIGEST_SECTION_WORLD] + world_blocks
     return included_indices, included_blocks
+
+
+def _is_ru_item(it: dict) -> bool:
+    return (
+        it.get("ru_relevance") == 3
+        or it.get("topic_tag") == "russia"
+        or it.get("source") in config.DIGEST_RU_SOURCES
+    )
 
 
 def plan_digest(queue_items: list) -> list:
