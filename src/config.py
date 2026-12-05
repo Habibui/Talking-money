@@ -297,18 +297,29 @@ SOURCES = [
         "url": "https://www.federalreserve.gov/feeds/press_monetary.xml",
         "pipelines": ["v2"],
     },
-    # 05.12.2026 — кандидаты под новую аудиторию (тем, кому мировая повестка
-    # нужна по работе): деловая пресса вне США и первоисточники. Адреса НЕ
-    # проверены заранее (из песочницы и встроенного браузера ленты недоступны),
-    # поэтому пока только v2: Сборщик работает без модели, мёртвая лента даёт
-    # одну строку ошибки в журнале и ничего не стоит. Живые ленты видны по
-    # заметкам в archive/cards; после проверки рабочие включаются и в ленту
-    # канала (убрать "pipelines"), нерабочие удаляются.
+    # 05.12.2026 — источники под новую аудиторию (тем, кому мировая повестка
+    # нужна по работе): деловая пресса вне США и первоисточники. Семь лент
+    # были добавлены кандидатами только в v2 и проверены по первому запуску
+    # Сборщика (15:00 МСК): по 10 заметок дали шесть из семи.
+    # Оставлены: Financial Times и The Guardian — и в ленту, и в недельный
+    # разбор; The Economist (аналитика, а не новости) и ЕЦБ (в основном
+    # выступления) — только v2, как ФРС.
+    # Убраны: МВФ (лента не отдала ни одной заметки), Банк Англии (служебные
+    # уведомления: назначения, правки отчётных форм), Nikkei Asia (общая
+    # лента: 7 из 10 заметок не про экономику). Каждая заметка стоит вызова
+    # модели (Экстрактор в v2, фильтр в v1), поэтому шумные ленты не держим.
     {
         "name": "Financial Times",
         "type": "rss",
+        # Раздел Global Economy; в ленте заголовок и одна строка лида.
         "url": "https://www.ft.com/global-economy?format=rss",
-        "pipelines": ["v2"],
+    },
+    {
+        "name": "The Guardian",
+        "type": "rss",
+        # Раздел Economics; попадаются письма читателей и колонки — их
+        # отсекает фильтр (мнение = важность 2).
+        "url": "https://www.theguardian.com/business/economics/rss",
     },
     {
         "name": "The Economist",
@@ -317,33 +328,9 @@ SOURCES = [
         "pipelines": ["v2"],
     },
     {
-        "name": "The Guardian",
-        "type": "rss",
-        "url": "https://www.theguardian.com/business/economics/rss",
-        "pipelines": ["v2"],
-    },
-    {
-        "name": "Nikkei Asia",
-        "type": "rss",
-        "url": "https://asia.nikkei.com/rss/feed/nar",
-        "pipelines": ["v2"],
-    },
-    {
         "name": "ЕЦБ",
         "type": "rss",
         "url": "https://www.ecb.europa.eu/rss/press.html",
-        "pipelines": ["v2"],
-    },
-    {
-        "name": "Банк Англии",
-        "type": "rss",
-        "url": "https://www.bankofengland.co.uk/rss/news",
-        "pipelines": ["v2"],
-    },
-    {
-        "name": "МВФ",
-        "type": "rss",
-        "url": "https://www.imf.org/en/News/RSS?Language=ENG",
         "pipelines": ["v2"],
     },
 ]
@@ -451,6 +438,10 @@ DIGEST_DEDUP_MAX_LLM_CHECKS = 20
 DEDUP_ESCALATIONS_PATH = os.path.join(os.path.dirname(__file__), "..", "state", "dedup_escalations.json")
 DEDUP_ESCALATIONS_MAX_COUNT = 500  # старые записи обрезаем — файл только для выборочного ручного разбора
 MAX_STATE_IDS = 3000  # сколько последних id хранить в state, чтобы файл не рос бесконечно
+# 05.12.2026: лента канала не берёт заметки старше стольких часов (по дате
+# из RSS). 24 ч — с запасом на ленты, которые обновляются раз в несколько
+# часов; заметки без даты проходят. См. main._is_stale().
+V1_MAX_ITEM_AGE_HOURS = int(os.environ.get("V1_MAX_ITEM_AGE_HOURS") or 24)
 MAX_ITEMS_PER_SOURCE_PER_RUN = 10  # защита от аномального всплеска (сломанный фид и т.п.)
 REQUEST_TIMEOUT = 20  # секунд, для http-запросов
 MAX_ARTICLE_CHARS = 6000  # ограничение на длину текста статьи, который отдаём Claude

@@ -150,6 +150,22 @@ def maybe_flush_digest() -> None:
         )
 
 
+def _is_stale(item: dict) -> bool:
+    """True, если у заметки есть дата публикации и она старше
+    config.V1_MAX_ITEM_AGE_HOURS. Нет даты или она не читается — False."""
+    published = item.get("published_at")
+    if not published:
+        return False
+    try:
+        dt = datetime.fromisoformat(published)
+    except (TypeError, ValueError):
+        return False
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    age_hours = (datetime.now(timezone.utc) - dt).total_seconds() / 3600
+    return age_hours > config.V1_MAX_ITEM_AGE_HOURS
+
+
 def main() -> int:
     # 26.09.2026, вечер — аварийный выключатель на момент запуска v2 (см.
     # config.V1_DISABLED и комментарий там же). Возвращаем 0 (не 1) —
@@ -186,6 +202,20 @@ def main() -> int:
 
     new_items = state.filter_new_items(st, items)
     logger.info("Новых (ещё не опубликованных) заголовков: %d", len(new_items))
+
+    # 05.12.2026 — отсечка по возрасту. Новый источник при первом чтении отдаёт
+    # до 10 заметок за прошлые дни; без отсечки вчерашняя новость могла выйти
+    # в дайджесте или отдельным постом как свежая. Заметки без даты (лента её
+    # не отдала) пропускаем дальше, как раньше.
+    stale = [it for it in new_items if _is_stale(it)]
+    if stale:
+        state.mark_posted(st, stale)
+        state.save_state(st)
+        new_items = [it for it in new_items if not _is_stale(it)]
+        logger.info(
+            "Пропущено как устаревшие (старше %d ч): %d",
+            config.V1_MAX_ITEM_AGE_HOURS, len(stale),
+        )
 
     if not new_items:
         logger.info("Публиковать нечего.")
