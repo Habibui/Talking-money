@@ -147,9 +147,17 @@ def _select_digest_blocks(queue_items: list) -> tuple[set, list]:
     included_blocks: list = []
     current_len = 0
     per_story: dict = {}
-    for idx, it in ordered:
+    # 05.12.2026: два прохода. Первый — с потолком на историю. Второй добирает
+    # свободные места тем, что потолок отсёк: потолок нужен, чтобы одна тема
+    # не вытесняла другие, а не чтобы дайджест уходил полупустым (05.12 вышло
+    # 3 новости при 7 в очереди: фильтр записал в одну «историю» всё про
+    # экономику США, включая прогноз ОЭСР).
+    passes = [(idx, it, True) for idx, it in ordered] + [(idx, it, False) for idx, it in ordered]
+    for idx, it, capped in passes:
+        if idx in included_indices:
+            continue
         story = it.get("story")
-        if story and config.DIGEST_MAX_PER_STORY and per_story.get(story, 0) >= config.DIGEST_MAX_PER_STORY:
+        if capped and story and config.DIGEST_MAX_PER_STORY and per_story.get(story, 0) >= config.DIGEST_MAX_PER_STORY:
             continue  # 30.11.2026: потолок новостей одной истории в дайджесте
         comment_text = it.get("comment_digest_ru") or it["comment_ru"]
         block = _digest_line(it["source"], comment_text, it["link"], it.get("topic_tag"))

@@ -1451,7 +1451,11 @@ def translate_and_comment(item: dict, recent_posts: list | None = None) -> dict 
 
     # 19.11.2026 (вариант «Б»): маловажная рутина в дайджест из 8 новостей не
     # проходит — не тратим на неё вызов автора.
-    if result["urgency"] == "routine" and screen["importance"] < config.V1_DIGEST_MIN_IMPORTANCE:
+    _low_ok = (
+        screen["importance"] == config.V1_DIGEST_MIN_IMPORTANCE - 1
+        and (screen["ru_relevance"] or 0) >= config.V1_DIGEST_LOW_IMPORTANCE_MIN_RU
+    )
+    if result["urgency"] == "routine" and screen["importance"] < config.V1_DIGEST_MIN_IMPORTANCE and not _low_ok:
         logger.info(
             "Рутина с важностью %s < %s — не публикуем: %s — %s",
             screen["importance"], config.V1_DIGEST_MIN_IMPORTANCE, item["source"], item["title"],
