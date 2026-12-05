@@ -55,6 +55,9 @@ def filter_new_items(state: dict, items: list) -> list:
         item["id"] = item_id
         if item_id not in seen:
             new_items.append(item)
+            # 05.12.2026: одна статья может прийти из двух лент одного издания
+            # (FT Global Economy и FT Chinese economy) в одном запуске.
+            seen.add(item_id)
     return new_items
 
 
@@ -173,7 +176,8 @@ def save_recent_posts(posts: list) -> None:
 
 
 def append_recent_post(posts: list, source: str, headline_ru: str, comment_ru: str,
-                       urgency: str | None = None, story: str | None = None) -> list:
+                       urgency: str | None = None, story: str | None = None,
+                       digest_check: dict | None = None) -> list:
     """Добавляет запись в переданный в память список (не перечитывает файл —
     вызывающий код сам ведёт posts в течение всего прогона, чтобы более ранние
     новости этого же запуска тоже участвовали в сравнении для более поздних)
@@ -190,6 +194,12 @@ def append_recent_post(posts: list, source: str, headline_ru: str, comment_ru: s
         entry["urgency"] = urgency
     if story:
         entry["story"] = story
+    # 05.12.2026: след проверки строки дайджеста (llm.verify_and_fix_digest_line)
+    # — исход и, если строку правили, что было и что вышло. Журналы запусков
+    # снаружи не читаются, а этот файл лежит в репозитории: по его истории
+    # видно, как часто и насколько по делу срабатывает проверка.
+    if digest_check:
+        entry["digest_check"] = digest_check
     posts = posts + [entry]
     save_recent_posts(posts)
     return posts

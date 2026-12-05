@@ -228,6 +228,7 @@ def main() -> int:
     skipped_near_duplicates = 0
     translate_failures = 0
     rejected_by_verify = 0
+    digest_check = {"ok": 0, "unchecked": 0, "fixed": 0, "headline": 0}
     for item in new_items:
         # пробуем прочитать саму статью (полный текст через trafilatura,
         # либо og:description как запасной вариант) — это даёт модели больше
@@ -471,6 +472,11 @@ def main() -> int:
         # основном state: если пайплайн упадёт между этими шагами, лучше
         # повторно обработать заголовок (дубль в очереди не страшнее дубля
         # поста), чем молча потерять уже переведённую новость.
+        # 05.12.2026: строка дайджеста сверяется с источником (см.
+        # llm.verify_and_fix_digest_line). Новость при этом не теряется:
+        # строка либо проходит, либо правится, либо заменяется заголовком.
+        if config.V1_VERIFY_DIGEST:
+            digest_check[llm.verify_and_fix_digest_line(item, translated)] += 1
         state.append_to_digest_queue(
             item["source"], translated["headline_ru"], translated["comment_ru"], item["link"],
             topic_tag=translated.get("topic_tag"),
@@ -483,6 +489,7 @@ def main() -> int:
             recent_posts, item["source"], translated["headline_ru"], translated["comment_ru"],
             urgency="routine",
             story=translated.get("story_key") or translated["headline_ru"],
+            digest_check=translated.get("_digest_check"),
         )
         state.mark_posted(st, [item])
         state.save_state(st)
@@ -492,6 +499,12 @@ def main() -> int:
             story_status, len(recent_posts) - 1, item["source"], item["title"],
         )
 
+    if config.V1_VERIFY_DIGEST and any(digest_check.values()):
+        logger.info(
+            "Проверка строк дайджеста: прошло %d, исправлено %d, заменено "
+            "заголовком %d, без проверки %d.",
+            digest_check["ok"], digest_check["fixed"], digest_check["headline"], digest_check["unchecked"],
+        )
     logger.info(
         "Готово. Обработано постов: %d из %d новых (пропущено дублей по мнению "
         "модели: %d, пропущено по текстовому сходству: %d).",

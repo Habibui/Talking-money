@@ -1186,6 +1186,110 @@ def verify_and_fix(item: dict, translated: dict) -> bool:
     return True
 
 
+DIGEST_VERIFY_SYSTEM_PROMPT = """\
+Ты — выпускающий редактор телеграм-канала про экономику. Тебе дают исходную \
+новость (заголовок и текст, обычно на английском), иногда — что канал уже \
+сообщал по этой истории, и одну русскую строку, которая пойдёт в сборный \
+дайджест. Читатели используют дайджест в работе, поэтому в строке не должно \
+быть ничего, чего нет в источнике. Проверь ТОЛЬКО фактическую сторону, стиль \
+не оценивай.
+
+Строка НЕ проходит, если есть хотя бы одно из:
+1. Она противоречит источнику или фону: другая цифра, другой срок, другой \
+участник, другой статус решения, перепутано, кто что сделал.
+2. В ней есть конкретная деталь, которой нет ни в источнике, ни в фоне: \
+цифра, дата, срок («пятый год», «с 2021 года»), должность, имя, название, \
+сравнение с прошлым, ссылка на «источники» или «экспертов».
+Знание из собственной памяти не используй, даже если деталь верна: правда — \
+только то, что в источнике и фоне. Вывод или оценка автора (что из этого \
+следует, чем это отзовётся в России) — не ошибка, если в них нет новых \
+конкретных фактов. Округление и перевод единиц — не ошибка.
+
+Если строка не проходит, верни её исправленный вариант: тот же смысл и тот \
+же строй, но лишняя деталь убрана или заменена тем, что сказано в \
+источнике. Одно-два предложения по-русски, не длиннее исходной строки, без \
+эмодзи и без названия издания в конце.
+
+Ответь СТРОГО одним JSON-объектом без пояснений вокруг:
+{"ok": true, "problems": [], "fixed": ""}
+или
+{"ok": false, "problems": ["коротко по-русски: что не так и как в источнике"], "fixed": "исправленная строка"}
+"""
+
+
+def verify_digest_line(item: dict, line: str, story_context: list | None = None) -> dict | None:
+    """Сверка строки дайджеста с источником (05.12.2026). Возвращает
+    {"ok": bool, "problems": [str], "fixed": str} либо None при сбое вызова."""
+    client = anthropic.Anthropic(api_key=config.ANTHROPIC_API_KEY, timeout=45.0)
+    is_ru_source = item.get("language", "en") == "ru"
+    lang_label = "уже на русском" if is_ru_source else "en"
+    user_content = (
+        f"ИСХОДНАЯ НОВОСТЬ\nИсточник: {item['source']}\n"
+        f"Заголовок ({lang_label}): {item['title']}\n"
+        f"Текст ({lang_label}): {_content_field(item, item['summary'][:config.MAX_ARTICLE_CHARS])}\n"
+    )
+    ctx = _story_context_block(story_context)
+    if ctx:
+        user_content += f"\nЧТО КАНАЛ УЖЕ СООБЩИЛ ПО ЭТОЙ ИСТОРИИ (фон)\n{ctx}\n"
+    user_content += f"\nСТРОКА НА ПРОВЕРКУ\n{line}\n"
+
+    data = call_json_role(
+        client, config.LLM_MODEL_VERIFY_DIGEST, DIGEST_VERIFY_SYSTEM_PROMPT, user_content,
+        max_tokens_attempts=[500, 1000], role_name="Проверка строки дайджеста v1",
+        log_ctx=item["source"],
+    )
+    if data is None or not isinstance(data.get("ok"), bool):
+        return None
+    problems = data.get("problems")
+    problems = [str(x) for x in problems if x] if isinstance(problems, list) else []
+    fixed = data.get("fixed")
+    fixed = fixed.strip() if isinstance(fixed, str) else ""
+    return {"ok": data["ok"], "problems": problems, "fixed": fixed}
+
+
+def verify_and_fix_digest_line(item: dict, translated: dict) -> str:
+    """Проверяет translated["comment_digest_ru"] и при замечаниях правит его
+    на месте. Новость не теряется ни при каком исходе. Возвращает, что вышло:
+    "ok" — строка прошла; "unchecked" — проверка не отработала, строка идёт
+    как есть; "fixed" — заменена исправленной; "headline" — годного
+    исправления нет, в дайджест идёт один переведённый заголовок."""
+    line = (translated.get("comment_digest_ru") or "").strip()
+    if not line:
+        return "unchecked"
+    verdict = verify_digest_line(item, line, translated.get("_story_context") or [])
+    if verdict is None:
+        logger.warning("Проверка строки дайджеста не отработала, строка идёт как есть: %s — %s", item["source"], item["title"])
+        return "unchecked"
+    if verdict["ok"]:
+        translated["_digest_check"] = {"outcome": "ok"}
+        return "ok"
+    problems = "; ".join(verdict["problems"]) or "без описания"
+    fixed = verdict["fixed"]
+    translated["_digest_check"] = {"outcome": "headline", "before": line, "problems": problems[:500]}
+    usable = (
+        bool(fixed)
+        and fixed != line
+        and len(fixed) <= config.V1_DIGEST_LINE_FIX_MAX_CHARS
+        and _is_mostly_cyrillic(fixed)
+    )
+    if usable:
+        logger.warning(
+            "Строка дайджеста исправлена после проверки (%s): %r -> %r — %s",
+            problems, line, fixed, item["source"],
+        )
+        translated["comment_digest_ru"] = fixed
+        translated["_digest_check"].update({"outcome": "fixed", "after": fixed})
+        return "fixed"
+    headline = (translated.get("headline_ru") or "").strip()
+    logger.warning(
+        "Строка дайджеста не прошла проверку (%s), годного исправления нет — "
+        "в дайджест идёт заголовок: %r — %s", problems, line, item["source"],
+    )
+    if headline:
+        translated["comment_digest_ru"] = headline
+    return "headline"
+
+
 _VALID_STORY_STATUS = {"new", "update", "duplicate"}
 _VALID_URGENCY = {"breaking", "routine"}
 
