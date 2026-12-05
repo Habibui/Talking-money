@@ -297,6 +297,55 @@ SOURCES = [
         "url": "https://www.federalreserve.gov/feeds/press_monetary.xml",
         "pipelines": ["v2"],
     },
+    # 05.12.2026 — кандидаты под новую аудиторию (тем, кому мировая повестка
+    # нужна по работе): деловая пресса вне США и первоисточники. Адреса НЕ
+    # проверены заранее (из песочницы и встроенного браузера ленты недоступны),
+    # поэтому пока только v2: Сборщик работает без модели, мёртвая лента даёт
+    # одну строку ошибки в журнале и ничего не стоит. Живые ленты видны по
+    # заметкам в archive/cards; после проверки рабочие включаются и в ленту
+    # канала (убрать "pipelines"), нерабочие удаляются.
+    {
+        "name": "Financial Times",
+        "type": "rss",
+        "url": "https://www.ft.com/global-economy?format=rss",
+        "pipelines": ["v2"],
+    },
+    {
+        "name": "The Economist",
+        "type": "rss",
+        "url": "https://www.economist.com/finance-and-economics/rss.xml",
+        "pipelines": ["v2"],
+    },
+    {
+        "name": "The Guardian",
+        "type": "rss",
+        "url": "https://www.theguardian.com/business/economics/rss",
+        "pipelines": ["v2"],
+    },
+    {
+        "name": "Nikkei Asia",
+        "type": "rss",
+        "url": "https://asia.nikkei.com/rss/feed/nar",
+        "pipelines": ["v2"],
+    },
+    {
+        "name": "ЕЦБ",
+        "type": "rss",
+        "url": "https://www.ecb.europa.eu/rss/press.html",
+        "pipelines": ["v2"],
+    },
+    {
+        "name": "Банк Англии",
+        "type": "rss",
+        "url": "https://www.bankofengland.co.uk/rss/news",
+        "pipelines": ["v2"],
+    },
+    {
+        "name": "МВФ",
+        "type": "rss",
+        "url": "https://www.imf.org/en/News/RSS?Language=ENG",
+        "pipelines": ["v2"],
+    },
 ]
 
 
