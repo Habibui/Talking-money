@@ -150,6 +150,45 @@ def maybe_flush_digest() -> None:
         )
 
 
+def _queued_twin(post: dict | None) -> dict | None:
+    """09.12.2026: запись очереди дайджеста, которая соответствует записи
+    памяти постов (по источнику и русскому заголовку), если она ещё не вышла
+    в канал. None — если запись уже опубликована или её нет."""
+    if not post or post.get("urgency") == "breaking":
+        return None
+    key = (post.get("source"), post.get("headline_ru"))
+    for it in state.load_digest_queue():
+        if (it.get("source"), it.get("headline_ru")) == key:
+            return it
+    return None
+
+
+def _supersedes_queued(translated: dict, old_post: dict, old_queued: dict) -> bool:
+    """09.12.2026: новая новость сильнее записи, которая только ждёт дайджеста
+    (см. config.V1_DEDUP_UPGRADE_QUEUED): выходит отдельным постом; либо фильтр
+    счёл её срочной, а старую — нет; либо её важность выше."""
+    if translated.get("urgency") == "breaking":
+        return True
+    if translated.get("breaking_demoted") and not old_post.get("breaking_demoted"):
+        return True
+    return (translated.get("importance") or 3) > (old_queued.get("importance") or 3)
+
+
+def _drop_superseded(old: dict, recent_posts: list) -> list:
+    """Убирает заменённую запись из очереди дайджеста и из памяти постов.
+    Вызывается только после того, как новая новость реально вышла или встала
+    в очередь. Возвращает обновлённый список памяти постов."""
+    key = (old.get("source"), old.get("headline_ru"))
+    queue = state.load_digest_queue()
+    kept = [it for it in queue if (it.get("source"), it.get("headline_ru")) != key]
+    if len(kept) != len(queue):
+        state.save_digest_queue(kept)
+    recent = [p for p in recent_posts if (p.get("source"), p.get("headline_ru")) != key]
+    if len(recent) != len(recent_posts):
+        state.save_recent_posts(recent)
+    return recent
+
+
 def _is_stale(item: dict) -> bool:
     """True, если у заметки есть дата публикации и она старше
     config.V1_MAX_ITEM_AGE_HOURS. Нет даты или она не читается — False."""
@@ -367,6 +406,21 @@ def main() -> int:
                 # confirm_same_event, почему сбой одной проверки не должен
                 # блокировать публикацию.
 
+        # 09.12.2026: повтор записи, которая только ждёт дайджеста, не
+        # отбрасываем, если новая новость сильнее, — она займёт место старой
+        # (см. config.V1_DEDUP_UPGRADE_QUEUED). Старая убирается позже, когда
+        # новая реально вышла или встала в очередь.
+        superseded = None
+        if is_near_dup and config.V1_DEDUP_UPGRADE_QUEUED:
+            _old_queued = _queued_twin(dup_match)
+            if _old_queued is not None and _supersedes_queued(translated, dup_match, _old_queued):
+                logger.info(
+                    "Повтор записи из очереди дайджеста [%s] %r, но новая сильнее — заменит её: %s — %s",
+                    dup_match["source"], dup_match["headline_ru"], item["source"], item["title"],
+                )
+                superseded = _old_queued
+                is_near_dup = False
+
         if is_near_dup:
             logger.warning(
                 "Пропускаем (текстовое сходство %.2f с уже опубликованным "
@@ -468,12 +522,17 @@ def main() -> int:
             if ok:
                 state.mark_posted(st, [item])
                 state.save_state(st)  # сохраняем сразу, чтобы при сбое не задвоить пост
+                if superseded:
+                    recent_posts = _drop_superseded(superseded, recent_posts)
                 recent_posts = state.append_recent_post(
                     recent_posts, item["source"], translated["headline_ru"], translated["comment_ru"],
                     urgency="breaking",
                     story=translated.get("story_key") or translated["headline_ru"],
                     digest_check=translated.get("_digest_check") if is_flash else None,
-                    extra={"story_at": translated.get("story_at"), "flash": is_flash},
+                    extra={
+                        "story_at": translated.get("story_at"), "flash": is_flash,
+                        "replaced": (superseded or {}).get("headline_ru"),
+                    },
                 )
                 posted_count += 1
                 # story_status пишем в лог явно (не только для "duplicate", как
@@ -501,6 +560,8 @@ def main() -> int:
         # строка либо проходит, либо правится, либо заменяется заголовком.
         if config.V1_VERIFY_DIGEST and not translated.get("_line_checked"):
             digest_check[llm.verify_and_fix_digest_line(item, translated)] += 1
+        if superseded:
+            recent_posts = _drop_superseded(superseded, recent_posts)
         state.append_to_digest_queue(
             item["source"], translated["headline_ru"], translated["comment_ru"], item["link"],
             topic_tag=translated.get("topic_tag"),
@@ -517,6 +578,7 @@ def main() -> int:
             extra={
                 "story_at": translated.get("story_at"),
                 "breaking_demoted": translated.get("breaking_demoted"),
+                "replaced": (superseded or {}).get("headline_ru"),
             },
         )
         state.mark_posted(st, [item])
