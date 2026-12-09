@@ -106,6 +106,18 @@ def _digest_line(source: str, comment_text: str, link: str, topic_tag: str | Non
     return f'{emoji} {comment} — <a href="{link}">{source_esc}</a>'
 
 
+def build_flash_message(item: dict, translated: dict) -> str:
+    """09.12.2026 — «молния»: срочная новость от источника, который отдал
+    только заголовок. Одна строка — та же, что пошла бы в дайджест (уже
+    сверена с источником в main.py), — и ссылка; авторского разбора нет,
+    потому что писать его не из чего."""
+    line = (translated.get("comment_digest_ru") or translated["headline_ru"]).strip()
+    if "**" not in line and len(line) <= 160:
+        line = f"**{line}**"
+    comment = _apply_bold_marker(_esc(line))
+    return f'⚡️ {comment}\n\n<a href="{item["link"]}">{_esc(item["source"])} →</a>'
+
+
 def _digest_priority(it: dict) -> int:
     """25.10.2026, решение автора — порядок набора в дайджест, когда новостей
     больше, чем влезает в одно сообщение: строго по importance (1..5, см.
@@ -155,7 +167,21 @@ def _select_digest_blocks(queue_items: list) -> tuple[set, list]:
     # не вытесняла другие, а не чтобы дайджест уходил полупустым (05.12 вышло
     # 3 новости при 7 в очереди: фильтр записал в одну «историю» всё про
     # экономику США, включая прогноз ОЭСР).
-    passes = [(idx, it, True) for idx, it in ordered] + [(idx, it, False) for idx, it in ordered]
+    # 09.12.2026: проходы идут по ступеням важности — сначала вся важность 4
+    # (с потолком, затем без), потом вся 3 и так далее. Раньше первый проход
+    # с потолком шёл сразу по всей очереди, и когда фильтр склеивал много
+    # новостей в одну «историю», их места занимали новости ниже важностью
+    # (9.12 в очереди осталась новость WSJ с важностью 4, а вышли две с
+    # важностью 2). Потолок теперь решает только порядок внутри ступени.
+    tiers: list = []
+    for pair in ordered:
+        prio = _digest_priority(pair[1])
+        if not tiers or tiers[-1][0] != prio:
+            tiers.append((prio, []))
+        tiers[-1][1].append(pair)
+    passes = []
+    for _prio, pairs in tiers:
+        passes += [(idx, it, True) for idx, it in pairs] + [(idx, it, False) for idx, it in pairs]
     for idx, it, capped in passes:
         if idx in included_indices:
             continue

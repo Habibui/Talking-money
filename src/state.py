@@ -177,7 +177,7 @@ def save_recent_posts(posts: list) -> None:
 
 def append_recent_post(posts: list, source: str, headline_ru: str, comment_ru: str,
                        urgency: str | None = None, story: str | None = None,
-                       digest_check: dict | None = None) -> list:
+                       digest_check: dict | None = None, extra: dict | None = None) -> list:
     """Добавляет запись в переданный в память список (не перечитывает файл —
     вызывающий код сам ведёт posts в течение всего прогона, чтобы более ранние
     новости этого же запуска тоже участвовали в сравнении для более поздних)
@@ -200,6 +200,12 @@ def append_recent_post(posts: list, source: str, headline_ru: str, comment_ru: s
     # видно, как часто и насколько по делу срабатывает проверка.
     if digest_check:
         entry["digest_check"] = digest_check
+    # 09.12.2026: прочие служебные поля (story_at — когда началась история;
+    # flash — пост вышел «молнией»; breaking_demoted — почему срочная новость
+    # не вышла отдельным постом). Пустые значения не пишем.
+    for _k, _v in (extra or {}).items():
+        if _v:
+            entry[_k] = _v
     posts = posts + [entry]
     save_recent_posts(posts)
     return posts

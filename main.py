@@ -386,7 +386,26 @@ def main() -> int:
         # Хуанга от 13.11 — заголовок «он уходит», комментарий «остаётся
         # главой»). Стоит ПОСЛЕ проверок на дубли (не тратить вызов на то, что
         # не выйдет) и ДО правки сокращений (текст может быть переписан).
-        if urgency == "breaking" and config.V1_VERIFY_BREAKING:
+        # 09.12.2026: «молния» (источник отдал только заголовок) — публикуется
+        # одна строка, поэтому сверяется именно она, а не полный пост.
+        # Отдельным постом молния выходит, только если строка прошла сверку
+        # или была точечно исправлена; если сверка не отработала или годного
+        # исправления нет — новость идёт в дайджест, как раньше.
+        is_flash = urgency == "breaking" and bool(translated.get("flash"))
+        if is_flash:
+            _flash_check = llm.verify_and_fix_digest_line(item, translated)
+            if _flash_check not in ("ok", "fixed"):
+                logger.info(
+                    "Молния не прошла сверку с источником (%s) — в дайджест: %s — %s",
+                    _flash_check, item["source"], item["title"],
+                )
+                urgency = "routine"
+                translated["urgency"] = "routine"
+                translated["breaking_demoted"] = "flash_unverified" if _flash_check == "unchecked" else "flash_rejected"
+                is_flash = False
+            digest_check[_flash_check] += 1
+            translated["_line_checked"] = True
+        elif urgency == "breaking" and config.V1_VERIFY_BREAKING:
             if not llm.verify_and_fix(item, translated):
                 logger.warning(
                     "Пропускаем (пост дважды не прошёл проверку фактов): %s — %s",
@@ -429,7 +448,10 @@ def main() -> int:
                 )
 
         if urgency == "breaking":
-            text = telegram_bot.build_message(item, translated)
+            if is_flash:
+                text = telegram_bot.build_flash_message(item, translated)
+            else:
+                text = telegram_bot.build_message(item, translated)
 
             if DRY_RUN:
                 logger.info("[DRY_RUN] Пост из %s:\n%s\n", item["source"], text)
@@ -450,6 +472,8 @@ def main() -> int:
                     recent_posts, item["source"], translated["headline_ru"], translated["comment_ru"],
                     urgency="breaking",
                     story=translated.get("story_key") or translated["headline_ru"],
+                    digest_check=translated.get("_digest_check") if is_flash else None,
+                    extra={"story_at": translated.get("story_at"), "flash": is_flash},
                 )
                 posted_count += 1
                 # story_status пишем в лог явно (не только для "duplicate", как
@@ -475,7 +499,7 @@ def main() -> int:
         # 05.12.2026: строка дайджеста сверяется с источником (см.
         # llm.verify_and_fix_digest_line). Новость при этом не теряется:
         # строка либо проходит, либо правится, либо заменяется заголовком.
-        if config.V1_VERIFY_DIGEST:
+        if config.V1_VERIFY_DIGEST and not translated.get("_line_checked"):
             digest_check[llm.verify_and_fix_digest_line(item, translated)] += 1
         state.append_to_digest_queue(
             item["source"], translated["headline_ru"], translated["comment_ru"], item["link"],
@@ -490,6 +514,10 @@ def main() -> int:
             urgency="routine",
             story=translated.get("story_key") or translated["headline_ru"],
             digest_check=translated.get("_digest_check"),
+            extra={
+                "story_at": translated.get("story_at"),
+                "breaking_demoted": translated.get("breaking_demoted"),
+            },
         )
         state.mark_posted(st, [item])
         state.save_state(st)

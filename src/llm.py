@@ -1008,7 +1008,10 @@ urgency). Канал выпускает два дайджеста в день п
 читают. История одной компании (отчёт, курс акций, продукт, сделка) — бери \
 нижнюю, если она не меняет картину для целой отрасли или экономики. Это \
 правило только для сомнений: оно не поднимает оценку выше той, что \
-следует из описания ступеней.
+следует из описания ступеней. Прогноз, опрос экономистов, превью заседания, \
+ожидания рынка и мнение аналитика остаются на ступени 2, даже когда речь о \
+ФРС или другом центробанке: тема их не поднимает, выше идёт только само \
+решение или сама цифра.
 
 Если у новости пустое содержание (в поле стоит пометка), опирайся только на \
 заголовок.
@@ -1188,33 +1191,76 @@ def verify_and_fix(item: dict, translated: dict) -> bool:
 
 DIGEST_VERIFY_SYSTEM_PROMPT = """\
 Ты — выпускающий редактор телеграм-канала про экономику. Тебе дают исходную \
-новость (заголовок и текст, обычно на английском), иногда — что канал уже \
-сообщал по этой истории, и одну русскую строку, которая пойдёт в сборный \
-дайджест. Читатели используют дайджест в работе, поэтому в строке не должно \
-быть ничего, чего нет в источнике. Проверь ТОЛЬКО фактическую сторону, стиль \
-не оценивай.
+новость (заголовок и текст, обычно на английском; иногда есть только \
+заголовок), иногда — что канал уже сообщал по этой истории, и одну русскую \
+строку для сборного дайджеста. Строка состоит из факта (что произошло) и, \
+как правило, вывода автора (что из этого следует — обычно после тире или \
+вторым предложением). Твоя задача — поймать фактическое искажение, а не \
+переписать строку. Большинство строк должно проходить без правок.
 
-Строка НЕ проходит, если есть хотя бы одно из:
-1. Она противоречит источнику или фону: другая цифра, другой срок, другой \
-участник, другой статус решения, перепутано, кто что сделал.
-2. В ней есть конкретная деталь, которой нет ни в источнике, ни в фоне: \
-цифра, дата, срок («пятый год», «с 2021 года»), должность, имя, название, \
-сравнение с прошлым, ссылка на «источники» или «экспертов».
-Знание из собственной памяти не используй, даже если деталь верна: правда — \
-только то, что в источнике и фоне. Вывод или оценка автора (что из этого \
-следует, чем это отзовётся в России) — не ошибка, если в них нет новых \
-конкретных фактов. Округление и перевод единиц — не ошибка.
+Строка НЕ проходит ТОЛЬКО в трёх случаях:
+1. Противоречие источнику или фону: другая цифра, срок, участник, статус \
+решения; перепутано, кто что сделал; предположение подано как свершившееся \
+(«может» стало «сделал»).
+2. В части про факт есть конкретная деталь, которой нет ни в источнике, ни в \
+фоне: цифра, дата, срок, имя, должность, название, способ или цель действия, \
+«рекорд», «впервые», «максимум за N лет».
+3. В выводе автора есть такая же новая конкретная деталь: цифра, дата, имя, \
+«рекорд» или событие, которое якобы уже произошло.
 
-Если строка не проходит, верни её исправленный вариант: тот же смысл и тот \
-же строй, но лишняя деталь убрана или заменена тем, что сказано в \
-источнике. Одно-два предложения по-русски, не длиннее исходной строки, без \
-эмодзи и без названия издания в конце.
+Строка ПРОХОДИТ, и это не ошибки:
+- вывод, оценка, объяснение механизма или следствие без новых конкретных \
+фактов («для рубля это сигнал, что доллар останется дорогим», «это \
+поддерживает цены на нефть») — даже если в источнике этого нет: это работа \
+автора, её не трогай;
+- пересказ своими словами, обобщение, округление, перевод единиц;
+- неполнота: строка не обязана передавать всё, что есть в источнике;
+- общеизвестная рамка без новых фактов («если конгресс не согласует бюджет»);
+- оттенок формулировки, который не меняет смысла. Смысл меняют, например: \
+«обязывает» вместо «призывает», «написал письмо» вместо «связался», «упал» \
+вместо «может упасть».
+Знание из собственной памяти не используй ни для подтверждения, ни для \
+опровержения. Сомневаешься — строка проходит.
+
+Если строка не проходит, верни исправленную: ИСХОДНАЯ строка слово в слово, \
+в которой убраны или заменены только ошибочные слова. Всё остальное сохрани: \
+вывод автора, разметку **…**, порядок частей. Не добавляй новых сведений из \
+источника. Не упоминай источник, заголовок и текст новости («в источнике», \
+«по заголовку», «подробности не раскрыты») — читатель их не видит. Если \
+ошибочен сам вывод автора, убери только его и оставь факт. Без эмодзи и без \
+названия издания в конце.
 
 Ответь СТРОГО одним JSON-объектом без пояснений вокруг:
 {"ok": true, "problems": [], "fixed": ""}
 или
 {"ok": false, "problems": ["коротко по-русски: что не так и как в источнике"], "fixed": "исправленная строка"}
 """
+
+
+# 09.12.2026: слова, которых в строке для читателя быть не должно, — признак
+# того, что проверяющий не поправил строку, а пересказал свои замечания.
+_FIX_META_RE = re.compile(
+    r"в источнике|в исходной новости|по заголовку|заголовок (издания|источника|новости)"
+    r"|в тексте (новости|статьи)|согласно источнику",
+    re.IGNORECASE,
+)
+
+
+def _digest_fix_reject_reason(line: str, fixed: str) -> str:
+    """Почему исправление проверяющего не годится ("" — годится)."""
+    if not fixed:
+        return "пусто"
+    if fixed == line:
+        return "совпадает с исходной"
+    if not _is_mostly_cyrillic(fixed):
+        return "не по-русски"
+    if _FIX_META_RE.search(fixed):
+        return "упоминает источник или заголовок"
+    if len(fixed) > len(line) + config.V1_DIGEST_LINE_FIX_MAX_GROWTH:
+        return "длиннее исходной"
+    if len(fixed) < len(line) * config.V1_DIGEST_LINE_FIX_MIN_SHARE:
+        return "срезано больше допустимого"
+    return ""
 
 
 def verify_digest_line(item: dict, line: str, story_context: list | None = None) -> dict | None:
@@ -1266,13 +1312,8 @@ def verify_and_fix_digest_line(item: dict, translated: dict) -> str:
     problems = "; ".join(verdict["problems"]) or "без описания"
     fixed = verdict["fixed"]
     translated["_digest_check"] = {"outcome": "headline", "before": line, "problems": problems[:500]}
-    usable = (
-        bool(fixed)
-        and fixed != line
-        and len(fixed) <= config.V1_DIGEST_LINE_FIX_MAX_CHARS
-        and _is_mostly_cyrillic(fixed)
-    )
-    if usable:
+    reject = _digest_fix_reject_reason(line, fixed)
+    if not reject:
         logger.warning(
             "Строка дайджеста исправлена после проверки (%s): %r -> %r — %s",
             problems, line, fixed, item["source"],
@@ -1280,10 +1321,14 @@ def verify_and_fix_digest_line(item: dict, translated: dict) -> str:
         translated["comment_digest_ru"] = fixed
         translated["_digest_check"].update({"outcome": "fixed", "after": fixed})
         return "fixed"
+    # след для разбора: что предлагал проверяющий и почему это не принято
+    translated["_digest_check"]["reject_reason"] = reject
+    if fixed:
+        translated["_digest_check"]["rejected_fix"] = fixed[:500]
     headline = (translated.get("headline_ru") or "").strip()
     logger.warning(
-        "Строка дайджеста не прошла проверку (%s), годного исправления нет — "
-        "в дайджест идёт заголовок: %r — %s", problems, line, item["source"],
+        "Строка дайджеста не прошла проверку (%s), исправление не принято (%s) — "
+        "в дайджест идёт заголовок: %r — %s", problems, reject, line, item["source"],
     )
     if headline:
         translated["comment_digest_ru"] = headline
@@ -1509,6 +1554,14 @@ def translate_and_comment(item: dict, recent_posts: list | None = None) -> dict 
     if not screen["relevant"] or screen["story_status"] == "duplicate":
         return result  # до дорогой модели не доходит
 
+    def _demote(reason: str) -> None:
+        # 09.12.2026: причина, по которой срочная (по мнению фильтра) новость
+        # не вышла отдельным постом, пишется в state/recent_posts.json (поле
+        # breaking_demoted) — журналы запусков снаружи не читаются.
+        result["urgency"] = "routine"
+        result["breaking_demoted"] = reason
+        result.pop("flash", None)
+
     # Новость не по вектору канала — не срочный отдельный пост, а строка в
     # дайджесте (граница — config.V1_BREAKING_MIN_RU_RELEVANCE). Это НЕ
     # отсев: просто не будит подписчиков отдельным постом ради периферии.
@@ -1521,7 +1574,7 @@ def translate_and_comment(item: dict, recent_posts: list | None = None) -> dict 
             "Громкая новость не по вектору канала (ru_relevance=%s < %s) — в дайджест, не отдельным постом: %s",
             screen["ru_relevance"], config.V1_BREAKING_MIN_RU_RELEVANCE, item["title"],
         )
-        result["urgency"] = "routine"
+        _demote("ru_relevance")
 
     # ---- 14.11.2026, правки по аудиту ----
     related_posts = [recent_posts[n - 1] for n in screen.get("related", [])] if recent_posts else []
@@ -1538,8 +1591,13 @@ def translate_and_comment(item: dict, recent_posts: list | None = None) -> dict 
             result["skip_reason"] = "нет текста статьи, важность ниже порога"
             return result
         if result["urgency"] == "breaking":
-            logger.info("Нет текста статьи — в дайджест, не отдельным постом: %s", item["title"])
-            result["urgency"] = "routine"
+            if config.V1_FLASH_ENABLED and config.V1_VERIFY_DIGEST:
+                # 09.12.2026: выйдет «молнией» — одной сверенной строкой
+                # (см. config.V1_FLASH_ENABLED и main.py); пороги ниже те же.
+                result["flash"] = True
+            else:
+                logger.info("Нет текста статьи — в дайджест, не отдельным постом: %s", item["title"])
+                _demote("thin")
 
     # Отдельным постом — только самое важное (ночь — с 14.11, день — с 19.11).
     night = timeutil.is_night_msk()
@@ -1549,7 +1607,7 @@ def translate_and_comment(item: dict, recent_posts: list | None = None) -> dict 
             "%s, важность %s < %s — в дайджест, не отдельным постом: %s",
             "Ночь по МСК" if night else "День", screen["importance"], min_breaking, item["title"],
         )
-        result["urgency"] = "routine"
+        _demote("importance_night" if night else "importance_day")
 
     # 05.12.2026: не больше V1_BREAKING_MAX_PER_DAY отдельных постов за 24 часа
     # (подписчики уже жаловались на частые уведомления); важность 5 — всегда.
@@ -1561,7 +1619,18 @@ def translate_and_comment(item: dict, recent_posts: list | None = None) -> dict 
         )
         if _breaking_day >= config.V1_BREAKING_MAX_PER_DAY:
             logger.info("За сутки уже %d отдельных постов — в дайджест: %s", _breaking_day, item["title"])
-            result["urgency"] = "routine"
+            _demote("day_cap")
+
+    # 09.12.2026: молний за сутки — не больше V1_FLASH_MAX_PER_DAY.
+    if result["urgency"] == "breaking" and result.get("flash") and config.V1_FLASH_MAX_PER_DAY:
+        _day_ago = datetime.now(timezone.utc) - timedelta(hours=24)
+        _flash_day = sum(
+            1 for p in (recent_posts or [])
+            if p.get("flash") and p.get("urgency") == "breaking" and _posted_at(p) >= _day_ago
+        )
+        if _flash_day >= config.V1_FLASH_MAX_PER_DAY:
+            logger.info("За сутки уже %d молний — в дайджест: %s", _flash_day, item["title"])
+            _demote("flash_cap")
 
     # Потолок отдельных срочных постов на одну историю за сутки.
     if result["urgency"] == "breaking" and config.V1_BREAKING_MAX_PER_STORY_24H:
@@ -1575,7 +1644,7 @@ def translate_and_comment(item: dict, recent_posts: list | None = None) -> dict 
                 "По этой истории уже %d срочных постов за сутки — в дайджест: %s",
                 breaking_before, item["title"],
             )
-            result["urgency"] = "routine"
+            _demote("story_cap")
 
     # 19.11.2026 (вариант «Б»): маловажная рутина в дайджест из 8 новостей не
     # проходит — не тратим на неё вызов автора.
@@ -1594,8 +1663,21 @@ def translate_and_comment(item: dict, recent_posts: list | None = None) -> dict 
 
     # 30.11.2026: ключ истории — наследуется от самого раннего связанного
     # поста (main.py запишет его в recent_posts и в очередь дайджеста).
+    # 09.12.2026: только пока истории не больше V1_STORY_MAX_AGE_HOURS — иначе
+    # новость начинает новую историю (см. комментарий в config).
     if related_posts:
-        result["story_key"] = related_posts[0].get("story") or related_posts[0].get("headline_ru")
+        _parent = related_posts[0]
+        _started = _parent.get("story_at") or _parent.get("posted_at") or ""
+        try:
+            _started_dt = datetime.fromisoformat(_started)
+            if _started_dt.tzinfo is None:
+                _started_dt = _started_dt.replace(tzinfo=timezone.utc)
+            _story_age_h = (datetime.now(timezone.utc) - _started_dt).total_seconds() / 3600
+        except ValueError:
+            _story_age_h = None
+        if _story_age_h is not None and _story_age_h <= config.V1_STORY_MAX_AGE_HOURS:
+            result["story_key"] = _parent.get("story") or _parent.get("headline_ru")
+            result["story_at"] = _started
 
     story_context = related_posts[-config.V1_WRITER_STORY_CONTEXT_MAX:]
     written = _write_post(item, result, recent_posts, story_context=story_context)
