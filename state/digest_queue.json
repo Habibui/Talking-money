@@ -1,1 +1,15 @@
-[]
+[
+  {
+    "source": "The Guardian",
+    "headline_ru": "У пользователей Facebook, Instagram и WhatsApp по всему миру сбой доступа к сервисам Meta",
+    "comment_ru": "О проблемах сообщают пользователи в Австралии и тысячи — в США, Meta признала сбой и обещает восстановить работу платформ. Подробностей о причине и масштабе пока нет.",
+    "link": "https://www.theguardian.com/business/live/2026/dec/14/bp-exits-north-sea-deal-meta-outages-facebook-instagram-whatsapp-latest-news-updates",
+    "topic_tag": "oil_gas",
+    "comment_digest_ru": "**Сбой затронул Facebook, Instagram и WhatsApp** — жалобы пользователей идут из Австралии и США, Meta работает над восстановлением доступа.",
+    "importance": 3,
+    "ru_relevance": 1,
+    "story": "У пользователей Facebook, Instagram и WhatsApp по всему миру сбой доступа к сервисам Meta",
+    "deferred_count": 0,
+    "queued_at": "2026-12-14T07:15:59+00:00"
+  }
+]
